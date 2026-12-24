@@ -33,3 +33,7 @@ python3 check/check.py dist/dawn-macos-arm64
 It needs CMake, Python 3 and a C++ compiler, and Ninja outside Windows.
 
 To move to a newer Dawn, change `dawn.env` and run the `build` workflow with the tag to release. It makes a draft to look over and publish.
+
+## License
+
+The scripts here are under the MIT license. Dawn and the code inside it keep their own licenses, which each download holds in its `LICENSE`.
