@@ -85,7 +85,8 @@ for file in "${files[@]}"; do
     [ -n "$found" ] || { echo "the build made no $file" >&2; exit 1; }
     cp "$found" "$pack/"
 done
-cp "$out/gen/include/dawn/webgpu.h" "$pack/"
+# A Windows build writes Windows line endings, and every download should hold the same header.
+tr -d '\r' < "$out/gen/include/dawn/webgpu.h" > "$pack/webgpu.h"
 printf '%s\n%s\n' "$DAWN_VERSION" "$DAWN_COMMIT" > "$pack/VERSION"
 {
     echo "Dawn"
@@ -99,6 +100,6 @@ printf '%s\n%s\n' "$DAWN_VERSION" "$DAWN_COMMIT" > "$pack/VERSION"
             cat "dawn/third_party/$part/$name"
         done
     done
-} > "$pack/LICENSE"
+} | tr -d '\r' > "$pack/LICENSE"
 tar -czf "$pack.tar.gz" -C dist "dawn-$target"
 ls -l "$pack"
