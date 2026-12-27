@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fetches Dawn at the commit in dawn.env, with the third-party code it builds from, into dawn/.
+# Fetches Dawn at the commit in versions, with the third-party code it builds from, into dawn/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source dawn.env
+source ./versions
 
 if [ ! -d dawn/.git ]; then
     git init -q dawn

@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
 # Builds one target and packs it into dist/dawn-<target>.tar.gz. Run build/fetch.sh first.
 #
-#   build/build.sh macos-arm64 | macos-x64 | linux-x64 | linux-arm64 | windows-x64 | windows-arm64 | android-arm64 | android-x64
+#   build/build.sh macos-arm64 | macos-x64 | linux-x64 | linux-arm64 | windows-x64 | windows-arm64 | android-arm64 | android-x64 |
+#                  ios-arm64 | ios-arm64-simulator
 #
-# macOS builds both of its targets from either kind of Mac. Linux and Windows build for the machine they run on.
+# macOS and iOS build all of their targets from either kind of Mac. Linux and Windows build for the machine they run on.
 # Android builds both of its targets with the NDK in ANDROID_NDK_ROOT.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source dawn.env
+source ./versions
 target=${1:?name a target}
 out=out/$target
 pack=dist/dawn-$target
 
+# An iPhone app takes a shared library only as a signed framework, so its library is static.
+kind=SHARED
+if [[ $target = ios-* ]]; then kind=STATIC; fi
+
 options=(
     -DCMAKE_BUILD_TYPE=Release
-    -DDAWN_BUILD_MONOLITHIC_LIBRARY=SHARED
+    -DDAWN_BUILD_MONOLITHIC_LIBRARY=$kind
     -DDAWN_FETCH_DEPENDENCIES=OFF
     -DDAWN_BUILD_SAMPLES=OFF
     -DDAWN_BUILD_TESTS=OFF
@@ -36,6 +41,17 @@ macos-*)
         -DCMAKE_OSX_ARCHITECTURES="$arch"
         -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
         -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-exported_symbol,_wgpu* -Wl,-dead_strip -Wl,-x"
+    )
+    ;;
+ios-*)
+    sdk=iphoneos
+    if [[ $target = *-simulator ]]; then sdk=iphonesimulator; fi
+    options+=(
+        -G Ninja
+        -DCMAKE_SYSTEM_NAME=iOS
+        -DCMAKE_OSX_SYSROOT="$sdk"
+        -DCMAKE_OSX_ARCHITECTURES=arm64
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
     )
     ;;
 linux-*)
@@ -92,6 +108,7 @@ rm -rf "$pack"
 mkdir -p "$pack"
 case $target in
 macos-*) files=(libwebgpu_dawn.dylib) ;;
+ios-*) files=(libwebgpu_dawn.a) ;;
 linux-* | android-*) files=(libwebgpu_dawn.so) ;;
 windows-*) files=(webgpu_dawn.dll webgpu_dawn.lib dxcompiler.dll) ;;
 esac
@@ -101,7 +118,9 @@ for file in "${files[@]}"; do
     cp "$found" "$pack/"
 done
 # A Windows build writes Windows line endings, and every download should hold the same header.
+mkdir "$pack/dawn"
 tr -d '\r' < "$out/gen/include/dawn/webgpu.h" > "$pack/webgpu.h"
+tr -d '\r' < "$out/gen/include/dawn/dawn_version.h" > "$pack/dawn/dawn_version.h"
 printf '%s\n%s\n' "$DAWN_VERSION" "$DAWN_COMMIT" > "$pack/VERSION"
 {
     echo "Dawn"
