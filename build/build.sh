@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds one target and packs it into dist/dawn-<target>.tar.gz. Run build/fetch.sh first.
 #
-#   build/build.sh macos-arm64 | macos-x64 | linux-x64 | linux-arm64 | windows-x64 | windows-arm64
+#   build/build.sh macos-arm64 | macos-x64 | linux-x64 | linux-arm64 | windows-x64 | windows-arm64 | android-arm64 | android-x64
 #
 # macOS builds both of its targets from either kind of Mac. Linux and Windows build for the machine they run on.
+# Android builds both of its targets with the NDK in ANDROID_NDK_ROOT.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source dawn.env
@@ -48,6 +49,20 @@ linux-*)
         -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,--version-script=$PWD/build/exports.map -s"
     )
     ;;
+android-*)
+    abi=${target#android-}
+    case $abi in arm64) abi=arm64-v8a ;; x64) abi=x86_64 ;; esac
+    # The C++ library goes inside, and newer phones load only libraries laid out for 16 KB pages.
+    options+=(
+        -G Ninja
+        -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_ROOT:?set it to the folder of an Android NDK}/build/cmake/android.toolchain.cmake"
+        -DANDROID_ABI="$abi"
+        -DANDROID_PLATFORM=android-29
+        -DANDROID_STL=c++_static
+        -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+        -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--gc-sections -Wl,--version-script=$PWD/build/exports.map -s"
+    )
+    ;;
 windows-*)
     # The C++ runtime goes inside, so a program needs nothing installed.
     options+=(
@@ -77,7 +92,7 @@ rm -rf "$pack"
 mkdir -p "$pack"
 case $target in
 macos-*) files=(libwebgpu_dawn.dylib) ;;
-linux-*) files=(libwebgpu_dawn.so) ;;
+linux-* | android-*) files=(libwebgpu_dawn.so) ;;
 windows-*) files=(webgpu_dawn.dll webgpu_dawn.lib dxcompiler.dll) ;;
 esac
 for file in "${files[@]}"; do
