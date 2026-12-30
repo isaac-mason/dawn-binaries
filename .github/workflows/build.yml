@@ -28,7 +28,6 @@ jobs:
   build:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -36,73 +35,73 @@ jobs:
         include:
           - { target: macos-arm64, runner: macos-15 }
           - { target: macos-x64, runner: macos-15 }
-          # An old glibc, so that the library runs on old systems. Dawn's own releases are built on the same one.
-          - { target: linux-x64, runner: ubuntu-24.04, container: "quay.io/pypa/manylinux_2_28_x86_64" }
-          - { target: linux-arm64, runner: ubuntu-24.04-arm, container: "quay.io/pypa/manylinux_2_28_aarch64" }
-          - { target: windows-x64, runner: windows-2025 }
-          - { target: windows-arm64, runner: windows-11-arm }
-          - { target: android-arm64, runner: ubuntu-24.04 }
-          - { target: android-x64, runner: ubuntu-24.04 }
           - { target: ios-arm64, runner: macos-15 }
           - { target: ios-arm64-simulator, runner: macos-15 }
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: windows-x64, runner: ubuntu-24.04 }
+          - { target: windows-arm64, runner: ubuntu-24.04 }
+          - { target: android-arm64, runner: ubuntu-24.04 }
+          - { target: android-x64, runner: ubuntu-24.04 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install build tools
-        if: matrix.container
+      - name: Install ninja
         run: |
-          dnf install -y -q libX11-devel libX11-xcb libxcb-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel libxkbcommon-devel wayland-devel wayland-protocols-devel
-          /opt/python/cp312-cp312/bin/python -m venv /tmp/tools
-          /tmp/tools/bin/pip install -q cmake ninja
-          echo /tmp/tools/bin >> "$GITHUB_PATH"
-      - name: Install build tools
-        if: runner.os == 'macOS'
-        run: command -v ninja || brew install ninja
-      - name: Install build tools
-        if: startsWith(matrix.target, 'android')
-        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
-      - name: Fetch Dawn
+          command -v ninja && exit
+          if [ "$RUNNER_OS" = macOS ]; then brew install ninja; else sudo apt-get update -q && sudo apt-get install -y -q ninja-build; fi
+      - name: Fetch Dawn and tonic
         run: build/fetch.sh
       - name: Build
         run: build/build.sh ${{ matrix.target }}
-      - name: What the library exports and needs
-        if: runner.os != 'Windows' && !startsWith(matrix.target, 'ios')
+      - name: Link a program with it
+        run: check/link.sh ${{ matrix.target }}
+      # An arm64 Mac runs x64 programs too.
+      - name: Draw with it
+        if: startsWith(matrix.target, 'macos')
+        run: dist/draw-${{ matrix.target }}
+      - name: Draw with it in the simulator
+        if: matrix.target == 'ios-arm64-simulator'
+        run: check/run_ios.sh
+      - name: Draw with it on Mesa's software driver
+        if: startsWith(matrix.target, 'linux')
         run: |
-          cd dist/dawn-${{ matrix.target }}
-          if [ "$RUNNER_OS" = macOS ]; then
-              nm -gU libwebgpu_dawn.dylib | awk '{print $NF}' > ../exports
-              otool -L libwebgpu_dawn.dylib
-              otool -l libwebgpu_dawn.dylib | grep minos
-          elif [[ ${{ matrix.target }} = android-* ]]; then
-              tools=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin
-              "$tools/llvm-nm" -D --defined-only libwebgpu_dawn.so | awk '{print $NF}' > ../exports
-              "$tools/llvm-readelf" -d libwebgpu_dawn.so | grep -E "NEEDED|SONAME"
-              "$tools/llvm-readelf" -lW libwebgpu_dawn.so | awk '$1 == "LOAD"' | tee ../segments
-              if grep -qv "0x4000$" ../segments; then echo "not laid out for 16 KB pages"; exit 1; fi
-              if "$tools/llvm-readelf" -d libwebgpu_dawn.so | grep "libc++"; then echo "needs a C++ library"; exit 1; fi
-          else
-              nm -D --defined-only libwebgpu_dawn.so | awk '{print $NF}' > ../exports
-              readelf -d libwebgpu_dawn.so | grep -E "NEEDED|SONAME"
-              readelf -V libwebgpu_dawn.so | grep -oE "GLIBC_[0-9.]+" | sort -uV | tail -1
-          fi
-          if grep -vE "^_?wgpu" ../exports; then echo "exports more than Dawn's C functions"; exit 1; fi
-      - name: Load it
-        # Both Macs are arm64, and an arm64 Python cannot load the x64 library. Android's load only on Android.
-        if: matrix.target != 'macos-x64' && !startsWith(matrix.target, 'android') && !startsWith(matrix.target, 'ios')
-        run: $(command -v python3 || command -v python) check/check.py dist/dawn-${{ matrix.target }}
-      - name: Link it, and run it in the simulator
-        if: startsWith(matrix.target, 'ios')
-        run: check/check_ios.sh dist/dawn-${{ matrix.target }}
+          docker run --rm -v "$PWD/dist:/dist:ro" alpine:3.22 \
+              sh -c 'apk add -q vulkan-loader mesa-vulkan-swrast && /dist/draw-${{ matrix.target }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dawn-${{ matrix.target }}
           path: dist/dawn-${{ matrix.target }}.tar.gz
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(matrix.target, 'windows')
+        with:
+          name: draw-${{ matrix.target }}
+          path: dist/draw-${{ matrix.target }}.exe
+          if-no-files-found: error
+
+  windows:
+    name: ${{ matrix.target }} draws
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows-x64, runner: windows-2025 }
+          - { target: windows-arm64, runner: windows-11-arm }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: draw-${{ matrix.target }}
+      - name: Draw with it
+        run: ./draw-${{ matrix.target }}.exe
 
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.release != ''
-    needs: build
+    needs: [build, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -112,6 +111,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: dawn-*
           path: files
           merge-multiple: true
       - name: Draft the release
