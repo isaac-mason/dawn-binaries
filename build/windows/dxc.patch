@@ -1,0 +1,101 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 96b3b11..dbef3ae 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -110,7 +110,7 @@ if(WIN32)
+   if(MSVC)
+     add_compile_options(/guard:cf)
+     add_link_options(/guard:cf)
+-  else()
++  elseif(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+     add_compile_options(-fcf-protection)
+   endif()
+ endif(WIN32)
+diff --git a/include/dxc/Support/Global.h b/include/dxc/Support/Global.h
+index 3a6c0aa..fa95f1d 100644
+--- a/include/dxc/Support/Global.h
++++ b/include/dxc/Support/Global.h
+@@ -229,7 +229,7 @@ template <typename T> T *VerifyNullAndThrow(T *p) {
+ }
+ #define VNT(__p) VerifyNullAndThrow(__p)
+ 
+-#ifdef _MSC_VER
++#ifdef _WIN32
+ 
+ extern "C" __declspec(dllimport) void __stdcall OutputDebugStringA(
+     const char *msg);
+@@ -270,7 +270,7 @@ inline void OutputDebugFormatA(const char *pszFormat, ...) {
+ 
+   va_list argList;
+   va_start(argList, pszFormat);
+-  int count = vsnprintf_s(buffer, bufferSize, pszFormat, argList);
++  int count = vsnprintf_s(buffer, bufferSize, _TRUNCATE, pszFormat, argList);
+   va_end(argList);
+ 
+   OutputDebugStringA(buffer);
+diff --git a/include/dxc/Support/WinIncludes.h b/include/dxc/Support/WinIncludes.h
+index b1c25ec..442caff 100644
+--- a/include/dxc/Support/WinIncludes.h
++++ b/include/dxc/Support/WinIncludes.h
+@@ -10,7 +10,7 @@
+ 
+ #pragma once
+ 
+-#ifdef _MSC_VER
++#ifdef _WIN32
+ 
+ // mingw-w64 tends to define it as 0x0502 in its headers.
+ #undef _WIN32_WINNT
+diff --git a/tools/clang/lib/Basic/LangOptions.cpp b/tools/clang/lib/Basic/LangOptions.cpp
+index 87d2074..f9496d8 100644
+--- a/tools/clang/lib/Basic/LangOptions.cpp
++++ b/tools/clang/lib/Basic/LangOptions.cpp
+@@ -16,7 +16,7 @@
+ ///////////////////////////////////////////////////////////////////////////////
+ using namespace clang;
+ 
+-#ifdef LLVM_ON_UNIX
++#ifndef _MSC_VER
+ #ifndef MS_SUPPORT_VARIABLE_LANGOPTS
+ #define LANGOPT(Name, Bits, Default, Description) const unsigned LangOptionsBase::Name;
+ #define LANGOPT_BOOL(Name, Default, Description) const bool LangOptionsBase::Name;
+diff --git a/tools/clang/tools/dxcompiler/dxcpdbutils.cpp b/tools/clang/tools/dxcompiler/dxcpdbutils.cpp
+index 2fc224f..e3ad375 100644
+--- a/tools/clang/tools/dxcompiler/dxcpdbutils.cpp
++++ b/tools/clang/tools/dxcompiler/dxcpdbutils.cpp
+@@ -47,7 +47,7 @@
+ #include <string>
+ #include <vector>
+ 
+-#ifdef _WIN32
++#ifdef _MSC_VER
+ #include "dxc/dxcpix.h"
+ #include <dia2.h>
+ #endif
+@@ -273,7 +273,7 @@ public:
+ };
+ 
+ struct DxcPdbUtils : public IDxcPdbUtils2
+-#ifdef _WIN32
++#ifdef _MSC_VER
+     // Skip Pix debug info on linux for dia dependence.
+     ,
+                      public IDxcPixDxilDebugInfoFactory
+@@ -843,7 +843,7 @@ public:
+ 
+   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,
+                                            void **ppvObject) override {
+-#ifdef _WIN32
++#ifdef _MSC_VER
+     HRESULT hr =
+         DoBasicQueryInterface<IDxcPdbUtils2, IDxcPixDxilDebugInfoFactory>(
+             this, iid, ppvObject);
+@@ -1071,7 +1071,7 @@ public:
+     return CopyBlobWide(m_Name, ppResult);
+   }
+ 
+-#ifdef _WIN32
++#ifdef _MSC_VER
+   virtual STDMETHODIMP
+   NewDxcPixDxilDebugInfo(IDxcPixDxilDebugInfo **ppDxilDebugInfo) override {
+     if (!m_pDebugProgramBlob)

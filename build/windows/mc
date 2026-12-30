@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Stands in for Microsoft's message compiler, which the shader compiler's build runs on its lists of tracing events.
+
+Every event becomes a macro that does nothing, so nothing is traced.
+"""
+import sys
+import xml.etree.ElementTree as xml
+from pathlib import Path
+
+names = {"-h": ".", "-r": ".", "-p": "", "-z": ""}
+manifest = ""
+arguments = iter(sys.argv[1:])
+for argument in arguments:
+    if argument in names:
+        names[argument] = next(arguments)
+    elif not argument.startswith("-"):
+        manifest = argument
+
+lines = ["#pragma once"]
+for element in xml.parse(manifest).iter():
+    kind = element.tag.rpartition("}")[2]
+    if kind == "provider":
+        provider = element.get("name").replace("-", "_")
+        lines += [f"#define EventRegister{provider}() 0UL", f"#define EventUnregister{provider}() 0UL"]
+    elif kind == "event" and element.get("symbol"):
+        lines.append(f"#define {names['-p']}{element.get('symbol')}(...) 0UL")
+
+base = names["-z"] or Path(manifest).stem
+Path(names["-h"], f"{base}.h").write_text("\n".join(lines) + "\n")
+Path(names["-r"], f"{base}.rc").write_text("")
+for data in ("TEMP.bin", "_MSG00001.bin"):
+    Path(names["-r"], base + data).write_bytes(b"")
