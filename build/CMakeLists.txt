@@ -7,6 +7,14 @@ if(WIN32)
     # Microsoft's message compiler, which the shader compiler's build calls by name.
     add_executable(mc IMPORTED GLOBAL)
     set_target_properties(mc PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/windows/mc")
+
+    # Dawn and the shader compiler spell two of Windows' headers with capitals, and MinGW's have none. Only a file system
+    # that tells the names apart needs these, and on another they would include themselves.
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/windows/OBJIDL.H")
+        file(WRITE "${CMAKE_BINARY_DIR}/capitals/Windows.h" "#include <windows.h>\n")
+        file(WRITE "${CMAKE_BINARY_DIR}/capitals/ObjIdl.h" "#include <objidl.h>\n")
+        include_directories("${CMAKE_BINARY_DIR}/capitals")
+    endif()
 endif()
 
 add_subdirectory("${dawn}" dawn)
